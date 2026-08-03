@@ -1,0 +1,37 @@
+{
+  "manifest_version": 3,
+  "name": "Facebook Manager",
+  "version": "1.0.0",
+  "description": "Chrome Extension for management workflows",
+  "action": {
+    "default_popup": "src/popup/index.html",
+    "default_icon": "src/icons/icon.png"
+  },
+  "icons": {
+    "16": "src/icons/icon.png",
+    "48": "src/icons/icon.png",
+    "128": "src/icons/icon.png"
+  },
+  "background": {
+    "service_worker": "src/background_service_worker/index.ts",
+    "type": "module"
+  },
+  "side_panel": {
+    "default_path": "src/sidepanel/index.html"
+  },
+  "permissions": [
+    "alarms",
+    "contextMenus",
+    "cookies",
+    "declarativeNetRequest",
+    "scripting",
+    "sidePanel",
+    "storage",
+    "tabs",
+    "unlimitedStorage"
+  ],
+  "host_permissions": [
+    "https://*.facebook.com/*",
+    "https://facebook.com/*"
+  ]
+}
