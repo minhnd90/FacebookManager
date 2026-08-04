@@ -1,5 +1,11 @@
-import { GRAPHQL_EVENT, isGraphQLUrl, limitBody, type GraphQLLogEntry } from '../shared/graphql';
+import { GRAPHQL_EVENT, type GraphQLLogEntry } from '../shared/graphql';
 import { isResponseWithinLimit } from '../graphql/decoder';
+import { isGraphQLUrl, limitBody } from '../shared/storagePolicy';
+
+const OBSERVER_INSTALL_KEY = Symbol.for('facebook-manager.network-observer');
+const OBSERVER_DISABLED_KEY = Symbol.for('facebook-manager.network-observer-disabled');
+const MAX_CAPTURE_ERRORS = 5;
+const ERROR_WINDOW_MS = 10_000;
 
 type FetchArguments = Parameters<typeof window.fetch>;
 
@@ -31,21 +37,49 @@ function emit(entry: GraphQLLogEntry): void {
   window.dispatchEvent(new CustomEvent<GraphQLLogEntry>(GRAPHQL_EVENT, { detail: entry }));
 }
 
+function isObserverDisabled(): boolean {
+  return Boolean((globalThis as any)[OBSERVER_DISABLED_KEY]);
+}
+
 export function installFetchHook(): void {
+  if ((globalThis as any)[OBSERVER_INSTALL_KEY]) {
+    return;
+  }
+
   const nativeFetch = window.fetch;
+  let failureCount = 0;
+  let firstFailureAt = 0;
+
+  function markFailure(): void {
+    const now = Date.now();
+    if (firstFailureAt === 0 || now - firstFailureAt > ERROR_WINDOW_MS) {
+      firstFailureAt = now;
+      failureCount = 1;
+      return;
+    }
+
+    failureCount += 1;
+    if (failureCount >= MAX_CAPTURE_ERRORS) {
+      (globalThis as any)[OBSERVER_DISABLED_KEY] = true;
+      console.warn('[Facebook Manager] Network observation disabled after repeated errors.');
+    }
+  }
 
   window.fetch = async function observedFetch(...args: FetchArguments): Promise<Response> {
     const [input, init] = args;
     const url = requestUrl(input);
-    const observed = isGraphQLUrl(url);
+    const observed = !isObserverDisabled() && isGraphQLUrl(url);
     const response = await nativeFetch.apply(this, args);
 
     if (observed) {
-      void captureFetch(url, requestMethod(input, init), requestBody(input, init), response);
+      void captureFetch(url, requestMethod(input, init), requestBody(input, init), response)
+        .catch(() => markFailure());
     }
 
     return response;
   };
+
+  (globalThis as any)[OBSERVER_INSTALL_KEY] = true;
 }
 
 async function captureFetch(

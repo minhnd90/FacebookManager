@@ -4,8 +4,10 @@
   "version": "1.0.0",
   "description": "Passive local Facebook GraphQL request inspector",
   "action": {
-    "default_popup": "src/popup/index.html",
     "default_icon": "src/icons/icon.png"
+  },
+  "side_panel": {
+    "default_path": "src/sidepanel/index.html"
   },
   "icons": {
     "16": "src/icons/icon.png",
@@ -16,7 +18,7 @@
     "service_worker": "src/background/index.ts",
     "type": "module"
   },
-  "permissions": ["storage", "unlimitedStorage"],
+  "permissions": ["storage", "unlimitedStorage", "sidePanel"],
   "host_permissions": [
     "https://*.facebook.com/*",
     "https://facebook.com/*"
@@ -29,15 +31,6 @@
       ],
       "js": ["src/content/bridge.ts"],
       "run_at": "document_start"
-    },
-    {
-      "matches": [
-        "https://*.facebook.com/*",
-        "https://facebook.com/*"
-      ],
-      "js": ["src/content/inject.ts"],
-      "run_at": "document_start",
-      "world": "MAIN"
     }
   ]
 }

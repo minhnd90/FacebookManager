@@ -1,4 +1,11 @@
-import { GET_PROFILES_MESSAGE, type FacebookProfile, type GetProfilesResponse, type ProfileCollection } from '../shared/profiles';
+import { CLEAR_ALL_DATA_MESSAGE } from '../shared/messages';
+import {
+  GET_PROFILES_MESSAGE,
+  type FacebookProfile,
+  type GetProfilesResponse,
+  type ProfileCollection
+}
+  from '../shared/profiles';
 import { exportProfilesAsCsv, exportProfilesAsJson } from './exporters';
 import './style.css';
 
@@ -9,7 +16,6 @@ const OVERSCAN = 8;
 const list = document.querySelector<HTMLElement>('#list');
 const status = document.querySelector<HTMLElement>('#status');
 const search = document.querySelector<HTMLInputElement>('#search');
-const sort = document.querySelector<HTMLSelectElement>('#sort');
 const tabs = [...document.querySelectorAll<HTMLButtonElement>('.tab')];
 
 let collection: ProfileCollection = 'friends';
@@ -20,16 +26,9 @@ function text(value: string): Text { return document.createTextNode(value); }
 
 function currentProfiles(): FacebookProfile[] {
   const query = search?.value.trim().toLowerCase() ?? '';
-  const result = query
+  return query
     ? profiles.filter((profile) => profile.name.toLowerCase().includes(query) || profile.uid.includes(query))
     : [...profiles];
-  const order = sort?.value ?? 'name-asc';
-  result.sort((a, b) => {
-    const [field, direction] = order.split('-');
-    const comparison = (field === 'uid' ? a.uid.localeCompare(b.uid) : a.name.localeCompare(b.name));
-    return direction === 'desc' ? -comparison : comparison;
-  });
-  return result;
 }
 
 function copyUrl(profileUrl: string): void {
@@ -38,15 +37,28 @@ function copyUrl(profileUrl: string): void {
 
 function row(profile: FacebookProfile): HTMLElement {
   const element = document.createElement('article');
-  element.className = 'row';
+  element.className = 'group flex items-center gap-4 border border-slate-200 bg-slate-50 px-4 py-4 shadow-sm transition hover:border-slate-300 hover:bg-slate-100';
   if (profile.avatar) {
-    const image = document.createElement('img'); image.className = 'avatar'; image.src = profile.avatar; image.alt = ''; element.append(image);
+    const image = document.createElement('img');
+    image.className = 'h-12 w-12 shrink-0 border border-slate-200 object-cover';
+    image.src = profile.avatar;
+    image.alt = '';
+    element.append(image);
   }
-  const identity = document.createElement('div'); identity.className = 'identity';
-  const name = document.createElement('div'); name.className = 'name'; name.append(text(profile.name));
-  const uid = document.createElement('div'); uid.className = 'uid'; uid.append(text(profile.uid));
+  const identity = document.createElement('div');
+  identity.className = 'min-w-0 flex-1';
+  const name = document.createElement('div');
+  name.className = 'truncate text-base font-semibold text-slate-900';
+  name.append(text(profile.name));
+  const uid = document.createElement('div');
+  uid.className = 'mt-1 truncate text-sm text-slate-500';
+  uid.append(text(profile.uid));
   identity.append(name, uid);
-  const copy = document.createElement('button'); copy.className = 'copy'; copy.textContent = 'Copy URL'; copy.addEventListener('click', () => copyUrl(profile.profileUrl));
+  const copy = document.createElement('button');
+  copy.className = 'border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-900 transition hover:border-slate-300 hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-slate-200';
+  copy.type = 'button';
+  copy.textContent = 'Copy URL';
+  copy.addEventListener('click', () => copyUrl(profile.profileUrl));
   element.append(identity, copy);
   return element;
 }
@@ -78,7 +90,11 @@ async function loadProfiles(): Promise<void> {
     const response = await chrome.runtime.sendMessage({ type: GET_PROFILES_MESSAGE, collection }) as GetProfilesResponse;
     profiles = response.success && response.profiles ? response.profiles : [];
     render();
-  } catch { profiles = []; setStatus('Unable to load profiles.'); render(); }
+  } catch {
+    profiles = [];
+    setStatus('Unable to load profiles.');
+    render();
+  }
 }
 
 tabs.forEach((tab) => tab.addEventListener('click', () => {
@@ -87,8 +103,16 @@ tabs.forEach((tab) => tab.addEventListener('click', () => {
   void loadProfiles();
 }));
 search?.addEventListener('input', () => { if (list) list.scrollTop = 0; render(); });
-sort?.addEventListener('change', () => { if (list) list.scrollTop = 0; render(); });
 list?.addEventListener('scroll', () => { if (filtered.length > VIRTUAL_THRESHOLD) renderVirtual(); });
 document.querySelector<HTMLButtonElement>('#export-json')?.addEventListener('click', () => exportProfilesAsJson(collection, filtered));
 document.querySelector<HTMLButtonElement>('#export-csv')?.addEventListener('click', () => exportProfilesAsCsv(collection, filtered));
+document.querySelector<HTMLButtonElement>('#clear-data')?.addEventListener('click', async () => {
+  setStatus('Clearing stored data...');
+  try {
+    const response = await chrome.runtime.sendMessage({ type: CLEAR_ALL_DATA_MESSAGE });
+    setStatus(response && response.success ? 'All stored data cleared.' : 'Unable to clear stored data.');
+  } catch {
+    setStatus('Unable to clear stored data.');
+  }
+});
 void loadProfiles();

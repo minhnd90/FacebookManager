@@ -1,9 +1,9 @@
+import type { ProcessedGraphQLItem } from '../../background/processedGraphQL';
 import { createProfileCollector } from './profileParser';
-import type { GraphQLLogEntry } from '../../shared/graphql';
 import type { FacebookProfile } from '../../storage/profileRepository';
 
 const collectFriendProfiles = createProfileCollector('friend');
 
-export function collectFriends(entry: GraphQLLogEntry): Promise<FacebookProfile[]> {
-  return collectFriendProfiles(entry);
+export function collectFriends(event: ProcessedGraphQLItem): Promise<FacebookProfile[]> {
+  return collectFriendProfiles(event);
 }

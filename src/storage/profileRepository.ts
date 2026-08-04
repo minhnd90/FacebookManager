@@ -1,3 +1,5 @@
+import { isFacebookProfile } from '../shared/value';
+import { readStorageMap, enqueueStorageMapUpdate } from './objectMapRepository';
 import type { FacebookProfile } from '../shared/profiles';
 
 export type { FacebookProfile };
@@ -5,18 +7,6 @@ export type { FacebookProfile };
 export interface ProfileRepository {
   upsert(profiles: readonly FacebookProfile[]): Promise<void>;
   list(): Promise<FacebookProfile[]>;
-}
-
-function isFacebookProfile(value: unknown): value is FacebookProfile {
-  if (typeof value !== 'object' || value === null) {
-    return false;
-  }
-
-  const candidate = value as Record<string, unknown>;
-  return typeof candidate.uid === 'string'
-    && typeof candidate.name === 'string'
-    && typeof candidate.profileUrl === 'string'
-    && (typeof candidate.avatar === 'string' || candidate.avatar === undefined);
 }
 
 function mergeProfiles(existing: FacebookProfile | undefined, incoming: FacebookProfile): FacebookProfile {
@@ -28,32 +18,20 @@ function mergeProfiles(existing: FacebookProfile | undefined, incoming: Facebook
 }
 
 export function createProfileRepository(storageKey: string): ProfileRepository {
-  let writeQueue: Promise<void> = Promise.resolve();
-
   async function readProfiles(): Promise<FacebookProfile[]> {
-    const result = await chrome.storage.local.get(storageKey);
-    const value = result[storageKey];
-    return Array.isArray(value) ? value.filter(isFacebookProfile) : [];
-  }
-
-  async function persistProfiles(profiles: readonly FacebookProfile[]): Promise<void> {
-    if (profiles.length === 0) {
-      return;
-    }
-
-    const profilesByUid = new Map<string, FacebookProfile>();
-    (await readProfiles()).forEach((profile) => profilesByUid.set(profile.uid, profile));
-    profiles.forEach((profile) => {
-      profilesByUid.set(profile.uid, mergeProfiles(profilesByUid.get(profile.uid), profile));
-    });
-    await chrome.storage.local.set({ [storageKey]: [...profilesByUid.values()] });
+    const profiles = await readStorageMap(storageKey, isFacebookProfile);
+    return Object.values(profiles);
   }
 
   return {
     upsert(profiles: readonly FacebookProfile[]): Promise<void> {
-      const pendingWrite = writeQueue.then(() => persistProfiles(profiles));
-      writeQueue = pendingWrite.catch(() => undefined);
-      return pendingWrite;
+      return enqueueStorageMapUpdate(storageKey, isFacebookProfile, (current) => {
+        const next = { ...current };
+        profiles.forEach((profile) => {
+          next[profile.uid] = mergeProfiles(next[profile.uid], profile);
+        });
+        return next;
+      });
     },
     async list(): Promise<FacebookProfile[]> {
       return readProfiles();

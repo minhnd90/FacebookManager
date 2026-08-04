@@ -1,8 +1,7 @@
-import { decodeFacebookGraphQLResponse } from '../decoder';
-import { createGraphQLOperation } from '../operationRegistry';
-import type { GraphQLLogEntry } from '../../shared/graphql';
+import type { ProcessedGraphQLItem } from '../../background/processedGraphQL';
 import type { FacebookProfile } from '../../storage/profileRepository';
-import { isRecord, nonEmptyString, parseJson } from '../../shared/value';
+import { isRecord, nonEmptyString } from '../../shared/value';
+import { isAllowedAvatarUrl, MAX_PROFILE_TRAVERSAL_DEPTH, MAX_PROFILE_TRAVERSAL_NODES, MAX_PROFILES_PER_RESPONSE } from '../../shared/storagePolicy';
 
 function normalizeUrl(value: unknown, requireFacebookHost: boolean): string | null {
   const rawUrl = nonEmptyString(value);
@@ -12,8 +11,16 @@ function normalizeUrl(value: unknown, requireFacebookHost: boolean): string | nu
 
   try {
     const url = new URL(rawUrl, 'https://www.facebook.com');
-    const isFacebookHost = url.hostname === 'facebook.com' || url.hostname.endsWith('.facebook.com');
-    return url.protocol === 'https:' && (!requireFacebookHost || isFacebookHost) ? url.href : null;
+    if (url.protocol !== 'https:') {
+      return null;
+    }
+
+    if (requireFacebookHost) {
+      const isFacebookHost = url.hostname === 'facebook.com' || url.hostname.endsWith('.facebook.com');
+      return isFacebookHost ? url.href : null;
+    }
+
+    return isAllowedAvatarUrl(url.href) ? url.href : null;
   } catch {
     return null;
   }
@@ -34,49 +41,77 @@ function profileFromRecord(value: Record<string, unknown>): FacebookProfile | nu
   return { uid, name, profileUrl, ...(avatar ? { avatar } : {}) };
 }
 
-function collectProfiles(value: unknown, profiles: Map<string, FacebookProfile>): void {
-  if (Array.isArray(value)) {
-    value.forEach((item) => collectProfiles(item, profiles));
-    return;
-  }
+function collectProfiles(value: unknown, profiles: Map<string, FacebookProfile>): boolean {
+  const stack: Array<{ node: unknown; depth: number }> = [{ node: value, depth: 0 }];
+  let nodesVisited = 0;
+  let reachedLimit = false;
 
-  if (!isRecord(value)) {
-    return;
-  }
-
-  const profile = profileFromRecord(value);
-  if (profile) {
-    profiles.set(profile.uid, profile);
-  }
-  Object.values(value).forEach((item) => collectProfiles(item, profiles));
-}
-
-export function isProfileOperation(entry: GraphQLLogEntry, keyword: string): boolean {
-  const operation = createGraphQLOperation(entry);
-  return operation?.operationName.toLowerCase().includes(keyword.toLowerCase()) ?? false;
-}
-
-export async function parseProfilesFromResponse(entry: GraphQLLogEntry): Promise<FacebookProfile[]> {
-  const decodedResponse = await decodeFacebookGraphQLResponse(entry.responseBody);
-  if (decodedResponse === null) {
-    return [];
-  }
-
-  try {
-    const response = parseJson(decodedResponse);
-    if (response === null) {
-      return [];
+  while (stack.length > 0) {
+    if (nodesVisited++ > MAX_PROFILE_TRAVERSAL_NODES || profiles.size >= MAX_PROFILES_PER_RESPONSE) {
+      reachedLimit = true;
+      break;
     }
-    const profiles = new Map<string, FacebookProfile>();
-    collectProfiles(response, profiles);
-    return [...profiles.values()];
-  } catch {
-    return [];
+
+    const { node, depth } = stack.pop()!;
+    if (depth > MAX_PROFILE_TRAVERSAL_DEPTH) {
+      reachedLimit = true;
+      continue;
+    }
+
+    if (Array.isArray(node)) {
+      for (let i = node.length - 1; i >= 0; i -= 1) {
+        stack.push({ node: node[i], depth: depth + 1 });
+      }
+      continue;
+    }
+
+    if (!isRecord(node)) {
+      continue;
+    }
+
+    const profile = profileFromRecord(node);
+    if (profile) {
+      profiles.set(profile.uid, profile);
+      if (profiles.size >= MAX_PROFILES_PER_RESPONSE) {
+        reachedLimit = true;
+        break;
+      }
+    }
+
+    const values = Object.values(node);
+    for (let i = values.length - 1; i >= 0; i -= 1) {
+      stack.push({ node: values[i], depth: depth + 1 });
+    }
   }
+
+  return reachedLimit;
 }
 
-export function createProfileCollector(operationKeyword: string): (entry: GraphQLLogEntry) => Promise<FacebookProfile[]> {
-  return async (entry: GraphQLLogEntry): Promise<FacebookProfile[]> => (
-    isProfileOperation(entry, operationKeyword) ? parseProfilesFromResponse(entry) : []
+export function isProfileOperation(event: ProcessedGraphQLItem, keyword: string): boolean {
+  const operationName = event.operation?.operationName;
+  return typeof operationName === 'string' && operationName.toLowerCase().includes(keyword.toLowerCase());
+}
+
+export async function parseProfilesFromResponse(event: ProcessedGraphQLItem): Promise<FacebookProfile[]> {
+  const response = event.decodedResponse;
+  if (response === null || (!Array.isArray(response) && typeof response !== 'object')) {
+    return [];
+  }
+
+  const profiles = new Map<string, FacebookProfile>();
+  const reachedLimit = collectProfiles(response, profiles);
+  if (reachedLimit) {
+    console.warn('[Facebook Manager] Profile extraction reached traversal limits.', {
+      operation: event.operation?.operationName,
+      url: event.entry.url,
+    });
+  }
+
+  return [...profiles.values()];
+}
+
+export function createProfileCollector(operationKeyword: string): (event: ProcessedGraphQLItem) => Promise<FacebookProfile[]> {
+  return async (event: ProcessedGraphQLItem): Promise<FacebookProfile[]> => (
+    isProfileOperation(event, operationKeyword) ? parseProfilesFromResponse(event) : []
   );
 }

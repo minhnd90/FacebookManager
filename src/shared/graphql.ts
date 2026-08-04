@@ -1,8 +1,14 @@
+import {
+  bodyByteSize,
+  isCaptureTimestamp,
+  isGraphQLMethod,
+  isGraphQLUrl,
+  MAX_GRAPHQL_LOG_BYTES,
+} from './storagePolicy';
+
 export const GRAPHQL_LOG_MESSAGE = 'facebook-manager/graphql-log';
 export const GRAPHQL_EVENT = 'facebook-manager:graphql-log';
 export const GRAPHQL_LOG_STORAGE_KEY = 'graphqlLogs';
-export const MAX_LOG_ENTRIES = 50;
-export const MAX_BODY_CHARACTERS = 64_000;
 
 export interface GraphQLLogEntry {
   readonly url: string;
@@ -17,18 +23,9 @@ export interface GraphQLLogMessage {
   readonly payload: GraphQLLogEntry;
 }
 
-export function isGraphQLUrl(value: string): boolean {
-  try {
-    return new URL(value, window.location.href).pathname === '/api/graphql/';
-  } catch {
-    return false;
-  }
-}
-
-export function limitBody(value: string): string {
-  return value.length <= MAX_BODY_CHARACTERS
-    ? value
-    : `${value.slice(0, MAX_BODY_CHARACTERS)}\n[truncated]`;
+function isBoundedGraphQLBody(value: unknown): value is string | null {
+  return value === null
+    || (typeof value === 'string' && bodyByteSize(value) <= MAX_GRAPHQL_LOG_BYTES);
 }
 
 export function isGraphQLLogEntry(value: unknown): value is GraphQLLogEntry {
@@ -38,10 +35,13 @@ export function isGraphQLLogEntry(value: unknown): value is GraphQLLogEntry {
 
   const candidate = value as Record<string, unknown>;
   return typeof candidate.url === 'string'
+    && isGraphQLUrl(candidate.url)
     && typeof candidate.method === 'string'
-    && (typeof candidate.requestBody === 'string' || candidate.requestBody === null)
-    && (typeof candidate.responseBody === 'string' || candidate.responseBody === null)
-    && typeof candidate.capturedAt === 'string';
+    && isGraphQLMethod(candidate.method)
+    && isBoundedGraphQLBody(candidate.requestBody)
+    && isBoundedGraphQLBody(candidate.responseBody)
+    && typeof candidate.capturedAt === 'string'
+    && isCaptureTimestamp(candidate.capturedAt);
 }
 
 export function isGraphQLLogMessage(value: unknown): value is GraphQLLogMessage {

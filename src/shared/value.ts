@@ -18,3 +18,15 @@ export function parseJsonRecord(value: string): Record<string, unknown> | null {
   const parsed = parseJson(value);
   return isRecord(parsed) ? parsed : null;
 }
+
+export function isFacebookProfile(value: unknown): value is import('./profiles').FacebookProfile {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+
+  const candidate = value as Record<string, unknown>;
+  return typeof candidate.uid === 'string'
+    && typeof candidate.name === 'string'
+    && typeof candidate.profileUrl === 'string'
+    && (typeof candidate.avatar === 'string' || candidate.avatar === undefined);
+}
