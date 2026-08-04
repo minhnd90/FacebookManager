@@ -42,6 +42,7 @@ function enqueueGraphQLLog(entry: Parameters<typeof processGraphQLEvent>[0]): Pr
 
 export function registerGraphQLLogger(): void {
   chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) => {
+    console.log('[Facebook Manager] background onMessage', message);
     if (isClearAllDataMessage(message)) {
       void clearAllStorageData()
         .then(() => sendResponse({ success: true }))

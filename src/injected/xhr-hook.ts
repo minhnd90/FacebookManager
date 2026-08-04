@@ -42,6 +42,7 @@ export function installXhrHook(): void {
     return;
   }
 
+  console.log('[Facebook Manager] installXhrHook');
   const nativeOpen = XMLHttpRequest.prototype.open;
   const nativeSend = XMLHttpRequest.prototype.send;
   let failureCount = 0;
@@ -69,28 +70,34 @@ export function installXhrHook(): void {
     username?: string | null,
     password?: string | null,
   ): void {
-    metadata.set(this, { method, url: url.toString() });
+    const requestUrl = url.toString();
+    metadata.set(this, { method, url: requestUrl });
+    console.log('[Facebook Manager] xhr open', { method, url: requestUrl, async });
     nativeOpen.call(this, method, url, async ?? true, username, password);
   };
 
   XMLHttpRequest.prototype.send = function observedSend(body?: Document | XMLHttpRequestBodyInit | null): void {
     const request = metadata.get(this);
-    if (request && !isObserverDisabled() && isGraphQLUrl(request.url)) {
-      const capturedRequestBody = serializeRequestBody(body);
-      this.addEventListener('loadend', () => {
-        try {
-          emit({
-            url: request.url,
-            method: request.method,
-            requestBody: capturedRequestBody,
-            responseBody: responseBody(this),
-            capturedAt: new Date().toISOString(),
-          });
-        } catch (error) {
-          markFailure();
-          console.warn('[Facebook Manager] Unable to observe a GraphQL XHR response.', error);
-        }
-      }, { once: true });
+    if (request) {
+      const observed = !isObserverDisabled() && isGraphQLUrl(request.url);
+      console.log('[Facebook Manager] xhr send', { url: request.url, method: request.method, observed });
+      if (observed) {
+        const capturedRequestBody = serializeRequestBody(body);
+        this.addEventListener('loadend', () => {
+          try {
+            emit({
+              url: request.url,
+              method: request.method,
+              requestBody: capturedRequestBody,
+              responseBody: responseBody(this),
+              capturedAt: new Date().toISOString(),
+            });
+          } catch (error) {
+            markFailure();
+            console.warn('[Facebook Manager] Unable to observe a GraphQL XHR response.', error);
+          }
+        }, { once: true });
+      }
     }
 
     nativeSend.call(this, body);

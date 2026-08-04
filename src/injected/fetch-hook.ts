@@ -46,6 +46,7 @@ export function installFetchHook(): void {
     return;
   }
 
+  console.log('[Facebook Manager] installFetchHook');
   const nativeFetch = window.fetch;
   let failureCount = 0;
   let firstFailureAt = 0;
@@ -68,11 +69,13 @@ export function installFetchHook(): void {
   window.fetch = async function observedFetch(...args: FetchArguments): Promise<Response> {
     const [input, init] = args;
     const url = requestUrl(input);
+    const method = requestMethod(input, init);
     const observed = !isObserverDisabled() && isGraphQLUrl(url);
+    console.log('[Facebook Manager] fetch intercepted', { url, method, observed });
     const response = await nativeFetch.apply(this, args);
 
     if (observed) {
-      void captureFetch(url, requestMethod(input, init), requestBody(input, init), response)
+      void captureFetch(url, method, requestBody(input, init), response)
         .catch(() => markFailure());
     }
 
