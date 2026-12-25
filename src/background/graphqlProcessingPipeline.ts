@@ -1,25 +1,28 @@
-import { collectFollowers } from '../graphql/collectors/followersCollector';
-import { collectFollowing } from '../graphql/collectors/followingCollector';
-import { collectFriends } from '../graphql/collectors/friendsCollector';
-import { saveGraphQLLog } from '../storage/graphqlLogRepository';
-import { registerGraphQLOperation } from '../storage/operationRepository';
-import { saveGraphQLResponse } from '../storage/responseStore';
-import type { ProcessedGraphQLItem } from './processedGraphQL';
-import { upsertFollowers } from '../storage/followersRepository';
-import { upsertFollowing } from '../storage/followingRepository';
-import { upsertFriends } from '../storage/friendsRepository';
+import { CollectorManager } from '../graphql/collectors/collectorManager';
+import { collectors } from '../graphql/collectors/allCollectors';
+import type { ProcessedGraphQLEvent } from '../shared/processedGraphQL';
+import { InspectorController } from '../debug/inspector/InspectorController';
 
-type GraphQLProcessor = (event: ProcessedGraphQLItem) => Promise<void>;
+const collectorManager = new CollectorManager();
+collectorManager.registerAll(collectors);
 
-const processors: readonly GraphQLProcessor[] = [
-  async (event) => saveGraphQLLog(event.entry),
-  async (event) => registerGraphQLOperation(event.entry),
-  async (event) => saveGraphQLResponse(event.entry),
-  async (event) => upsertFriends(await collectFriends(event)),
-  async (event) => upsertFollowers(await collectFollowers(event)),
-  async (event) => upsertFollowing(await collectFollowing(event)),
-];
+export async function processGraphQLLog(event: ProcessedGraphQLEvent, requestId: string): Promise<void> {
+  const startTime = Date.now();
+  let pipelineSuccess = true;
 
-export async function processGraphQLLog(event: ProcessedGraphQLItem): Promise<void> {
-  await Promise.all(processors.map((processor) => processor(event)));
+  try {
+    await collectorManager.process(event, requestId);
+  } catch (error) {
+    pipelineSuccess = false;
+    InspectorController.instance.emit('ERROR', {
+      stage: 'pipeline',
+      message: String(error),
+      stack: error instanceof Error ? error.stack : undefined,
+    }, requestId);
+  } finally {
+    InspectorController.instance.emit('PIPELINE_FINISHED', {
+      totalDurationMs: Date.now() - startTime,
+      success: pipelineSuccess,
+    }, requestId);
+  }
 }

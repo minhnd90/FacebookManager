@@ -2,24 +2,56 @@ import { GRAPHQL_EVENT, type GraphQLLogEntry } from '../shared/graphql';
 import { isResponseWithinLimit } from '../graphql/decoder';
 import { isGraphQLUrl, limitBody } from '../shared/storagePolicy';
 
-const OBSERVER_INSTALL_KEY = Symbol.for('facebook-manager.network-observer');
+const OBSERVER_INSTALL_KEY = Symbol.for('facebook-manager.fetch-observer');
 const OBSERVER_DISABLED_KEY = Symbol.for('facebook-manager.network-observer-disabled');
 const MAX_CAPTURE_ERRORS = 5;
 const ERROR_WINDOW_MS = 10_000;
 
 type FetchArguments = Parameters<typeof window.fetch>;
 
+function resolveRequestUrl(raw: string): string {
+  try {
+    return new URL(raw, window.location.href).href;
+  } catch {
+    return raw;
+  }
+}
+
 function requestUrl(input: RequestInfo | URL): string {
-  return input instanceof Request ? input.url : input.toString();
+  const raw = input instanceof Request ? input.url : input.toString();
+  return resolveRequestUrl(raw);
 }
 
 function requestMethod(input: RequestInfo | URL, init: RequestInit | undefined): string {
   return init?.method ?? (input instanceof Request ? input.method : 'GET');
 }
 
+function serializeBodyInit(body: BodyInit | null | undefined): string | null {
+  if (typeof body === 'string') {
+    return limitBody(body);
+  }
+
+  if (body instanceof URLSearchParams) {
+    return limitBody(body.toString());
+  }
+
+  if (body instanceof FormData) {
+    const params = new URLSearchParams();
+    body.forEach((value, key) => {
+      if (typeof value === 'string') {
+        params.append(key, value);
+      }
+    });
+    return limitBody(params.toString());
+  }
+
+  return null;
+}
+
 async function requestBody(input: RequestInfo | URL, init: RequestInit | undefined): Promise<string | null> {
-  if (typeof init?.body === 'string') {
-    return limitBody(init.body);
+  const serialized = serializeBodyInit(init?.body);
+  if (serialized !== null) {
+    return serialized;
   }
 
   if (input instanceof Request) {
@@ -46,7 +78,6 @@ export function installFetchHook(): void {
     return;
   }
 
-  console.log('[Facebook Manager] installFetchHook');
   const nativeFetch = window.fetch;
   let failureCount = 0;
   let firstFailureAt = 0;
@@ -71,7 +102,6 @@ export function installFetchHook(): void {
     const url = requestUrl(input);
     const method = requestMethod(input, init);
     const observed = !isObserverDisabled() && isGraphQLUrl(url);
-    console.log('[Facebook Manager] fetch intercepted', { url, method, observed });
     const response = await nativeFetch.apply(this, args);
 
     if (observed) {

@@ -1,5 +1,5 @@
-export const FACEBOOK_HOSTNAMES = ['facebook.com', 'www.facebook.com'];
-export const GRAPHQL_ENDPOINT_PATH = '/api/graphql/';
+export const FACEBOOK_HOSTNAMES = ['facebook.com', 'www.facebook.com', 'web.facebook.com'];
+export const GRAPHQL_ENDPOINT_PATHS = ['/api/graphql/', '/api/graphql'];
 
 export const MAX_BODY_CHARACTERS = 64_000;
 export const MAX_GRAPHQL_LOG_BYTES = 256 * 1024;
@@ -10,9 +10,9 @@ export const MAX_RESPONSE_BYTES = 1 * 1024 * 1024;
 export const MAX_STORED_RESPONSE_BYTES = 10 * 1024 * 1024;
 export const MAX_RESPONSE_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 export const MAX_LOG_AGE_MS = 7 * 24 * 60 * 60 * 1000;
-export const MAX_TAB_RATE = 5;
+export const MAX_TAB_RATE = 100;
 export const RATE_WINDOW_MS = 10_000;
-export const MAX_QUEUE_DEPTH = 20;
+export const MAX_QUEUE_DEPTH = 100;
 export const MAX_PROFILE_TRAVERSAL_NODES = 10_000;
 export const MAX_PROFILE_TRAVERSAL_DEPTH = 12;
 export const MAX_PROFILES_PER_RESPONSE = 500;
@@ -49,7 +49,7 @@ export function isGraphQLUrl(value: string): boolean {
     const url = new URL(value);
     return url.protocol === 'https:'
       && FACEBOOK_HOSTNAMES.includes(url.hostname)
-      && url.pathname === GRAPHQL_ENDPOINT_PATH;
+      && GRAPHQL_ENDPOINT_PATHS.includes(url.pathname);
   } catch {
     return false;
   }

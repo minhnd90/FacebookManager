@@ -4,6 +4,12 @@ import { isClearAllDataMessage, isGraphQLStatusMessage, GraphQLStatusResponse } 
 import { clearAllStorageData } from '../storage/clearAllData';
 import { processGraphQLEvent } from './processedGraphQL';
 import { processGraphQLLog } from './graphqlProcessingPipeline';
+import { InspectorController } from '../debug/inspector/InspectorController';
+import {
+  INSPECTOR_BOOTSTRAP_RESPONSE,
+  isInspectorBootstrapMessage,
+  isInspectorClearMessage,
+} from '../debug/inspector/InspectorEvents';
 
 const tabRequestHistory = new Map<number, number[]>();
 let graphQLQueue: Promise<void> = Promise.resolve();
@@ -26,12 +32,20 @@ function isTabRateLimited(tabId: number, now: number): boolean {
   return false;
 }
 
+function generateRequestId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `request-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
+
 function enqueueGraphQLLog(entry: Parameters<typeof processGraphQLEvent>[0]): Promise<void> {
+  const requestId = generateRequestId();
   queueDepth += 1;
   const pending = graphQLQueue.then(async () => {
     try {
-      const event = await processGraphQLEvent(entry);
-      await processGraphQLLog(event);
+      const event = await processGraphQLEvent(entry, requestId);
+      await processGraphQLLog(event, requestId);
     } finally {
       queueDepth -= 1;
     }
@@ -42,7 +56,6 @@ function enqueueGraphQLLog(entry: Parameters<typeof processGraphQLEvent>[0]): Pr
 
 export function registerGraphQLLogger(): void {
   chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) => {
-    console.log('[Facebook Manager] background onMessage', message);
     if (isClearAllDataMessage(message)) {
       void clearAllStorageData()
         .then(() => sendResponse({ success: true }))
@@ -60,6 +73,32 @@ export function registerGraphQLLogger(): void {
         queueDepth,
       };
       sendResponse(response);
+      return true;
+    }
+
+    if (isInspectorBootstrapMessage(message)) {
+      try {
+        sendResponse({
+          type: INSPECTOR_BOOTSTRAP_RESPONSE,
+          payload: {
+            events: InspectorController.instance.snapshot(),
+          },
+        });
+      } catch (error) {
+        console.warn('[Facebook Manager] Unable to build inspector bootstrap response.', error);
+        sendResponse({
+          type: INSPECTOR_BOOTSTRAP_RESPONSE,
+          payload: {
+            events: [],
+          },
+        });
+      }
+      return true;
+    }
+
+    if (isInspectorClearMessage(message)) {
+      InspectorController.instance.clear();
+      sendResponse({ success: true });
       return true;
     }
 

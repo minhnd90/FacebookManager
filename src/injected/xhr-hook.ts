@@ -8,7 +8,7 @@ interface XhrMetadata {
 }
 
 const metadata = new WeakMap<XMLHttpRequest, XhrMetadata>();
-const OBSERVER_INSTALL_KEY = Symbol.for('facebook-manager.network-observer');
+const OBSERVER_INSTALL_KEY = Symbol.for('facebook-manager.xhr-observer');
 const OBSERVER_DISABLED_KEY = Symbol.for('facebook-manager.network-observer-disabled');
 const MAX_CAPTURE_ERRORS = 5;
 const ERROR_WINDOW_MS = 10_000;
@@ -21,8 +21,34 @@ function isObserverDisabled(): boolean {
   return Boolean((globalThis as any)[OBSERVER_DISABLED_KEY]);
 }
 
+function resolveRequestUrl(raw: string): string {
+  try {
+    return new URL(raw, window.location.href).href;
+  } catch {
+    return raw;
+  }
+}
+
 function serializeRequestBody(body: Document | XMLHttpRequestBodyInit | null | undefined): string | null {
-  return typeof body === 'string' ? limitBody(body) : null;
+  if (typeof body === 'string') {
+    return limitBody(body);
+  }
+
+  if (body instanceof URLSearchParams) {
+    return limitBody(body.toString());
+  }
+
+  if (body instanceof FormData) {
+    const params = new URLSearchParams();
+    body.forEach((value, key) => {
+      if (typeof value === 'string') {
+        params.append(key, value);
+      }
+    });
+    return limitBody(params.toString());
+  }
+
+  return null;
 }
 
 function responseBody(xhr: XMLHttpRequest): string | null {
@@ -42,7 +68,6 @@ export function installXhrHook(): void {
     return;
   }
 
-  console.log('[Facebook Manager] installXhrHook');
   const nativeOpen = XMLHttpRequest.prototype.open;
   const nativeSend = XMLHttpRequest.prototype.send;
   let failureCount = 0;
@@ -70,9 +95,8 @@ export function installXhrHook(): void {
     username?: string | null,
     password?: string | null,
   ): void {
-    const requestUrl = url.toString();
+    const requestUrl = resolveRequestUrl(url.toString());
     metadata.set(this, { method, url: requestUrl });
-    console.log('[Facebook Manager] xhr open', { method, url: requestUrl, async });
     nativeOpen.call(this, method, url, async ?? true, username, password);
   };
 
@@ -80,7 +104,6 @@ export function installXhrHook(): void {
     const request = metadata.get(this);
     if (request) {
       const observed = !isObserverDisabled() && isGraphQLUrl(request.url);
-      console.log('[Facebook Manager] xhr send', { url: request.url, method: request.method, observed });
       if (observed) {
         const capturedRequestBody = serializeRequestBody(body);
         this.addEventListener('loadend', () => {

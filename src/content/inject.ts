@@ -6,8 +6,6 @@ export function injectPageObserver(): void {
       ? pageObserverScript.replace(/^\/+/, '')
       : String(pageObserverScript);
 
-    console.log('[Facebook Manager] injectPageObserver', { scriptPath });
-
     if (!chrome?.runtime?.getURL) {
       console.warn('[Facebook Manager] Unable to inject the page observer: runtime unavailable.');
       return;
@@ -18,7 +16,6 @@ export function injectPageObserver(): void {
     script.type = 'module';
     script.async = false;
     script.onload = () => {
-      console.log('[Facebook Manager] page observer loaded', script.src);
       script.remove();
     };
     script.onerror = () => {

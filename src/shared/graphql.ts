@@ -4,6 +4,7 @@ import {
   isGraphQLMethod,
   isGraphQLUrl,
   MAX_GRAPHQL_LOG_BYTES,
+  MAX_RESPONSE_BYTES,
 } from './storagePolicy';
 
 export const GRAPHQL_LOG_MESSAGE = 'facebook-manager/graphql-log';
@@ -28,6 +29,11 @@ function isBoundedGraphQLBody(value: unknown): value is string | null {
     || (typeof value === 'string' && bodyByteSize(value) <= MAX_GRAPHQL_LOG_BYTES);
 }
 
+function isBoundedResponseBody(value: unknown): value is string | null {
+  return value === null
+    || (typeof value === 'string' && bodyByteSize(value) <= MAX_RESPONSE_BYTES);
+}
+
 export function isGraphQLLogEntry(value: unknown): value is GraphQLLogEntry {
   if (typeof value !== 'object' || value === null) {
     return false;
@@ -39,7 +45,7 @@ export function isGraphQLLogEntry(value: unknown): value is GraphQLLogEntry {
     && typeof candidate.method === 'string'
     && isGraphQLMethod(candidate.method)
     && isBoundedGraphQLBody(candidate.requestBody)
-    && isBoundedGraphQLBody(candidate.responseBody)
+    && isBoundedResponseBody(candidate.responseBody)
     && typeof candidate.capturedAt === 'string'
     && isCaptureTimestamp(candidate.capturedAt);
 }

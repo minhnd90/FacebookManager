@@ -1,19 +1,27 @@
-import { createGraphQLOperation, type GraphQLOperation } from '../graphql/operationRegistry';
+import { createGraphQLOperation } from '../graphql/operationRegistry';
 import { tryDecodeFacebookGraphQLResponse } from '../graphql/decoder';
 import type { GraphQLLogEntry } from '../shared/graphql';
+import { createProcessedGraphQLEvent, type ProcessedGraphQLEvent } from '../shared/processedGraphQL';
+import { redactGraphQLBody } from '../shared/storagePolicy';
+import { InspectorController } from '../debug/inspector/InspectorController';
 
-export interface ProcessedGraphQLItem {
-  readonly entry: GraphQLLogEntry;
-  readonly operation: GraphQLOperation | null;
-  readonly decodedResponse: unknown | null;
-}
+export async function processGraphQLEvent(entry: GraphQLLogEntry, requestId: string): Promise<ProcessedGraphQLEvent> {
+  InspectorController.instance.emit('GRAPHQL_INTERCEPTED', {
+    entry: {
+      ...entry,
+      requestBody: redactGraphQLBody(entry.requestBody),
+    },
+  }, requestId);
 
-export async function processGraphQLEvent(entry: GraphQLLogEntry): Promise<ProcessedGraphQLItem> {
-  const operation = createGraphQLOperation(entry);
   const decodedResponse = tryDecodeFacebookGraphQLResponse(entry.responseBody);
-  return {
-    entry,
-    operation,
-    decodedResponse,
-  };
+  InspectorController.instance.emit('REQUEST_DECODED', { decodedResponse }, requestId);
+
+  const operation = createGraphQLOperation(entry);
+  InspectorController.instance.emit('OPERATION_REGISTERED', {
+    operationId: operation?.id,
+    operationName: operation?.operationName,
+    variables: operation?.variables,
+  }, requestId);
+
+  return createProcessedGraphQLEvent(entry, operation, decodedResponse ?? undefined);
 }

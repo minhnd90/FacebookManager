@@ -1,4 +1,4 @@
-import type { ProcessedGraphQLItem } from '../../background/processedGraphQL';
+import type { ProcessedGraphQLEvent } from '../../shared/processedGraphQL';
 import type { FacebookProfile } from '../../storage/profileRepository';
 import { isRecord, nonEmptyString } from '../../shared/value';
 import { isAllowedAvatarUrl, MAX_PROFILE_TRAVERSAL_DEPTH, MAX_PROFILE_TRAVERSAL_NODES, MAX_PROFILES_PER_RESPONSE } from '../../shared/storagePolicy';
@@ -87,12 +87,12 @@ function collectProfiles(value: unknown, profiles: Map<string, FacebookProfile>)
   return reachedLimit;
 }
 
-export function isProfileOperation(event: ProcessedGraphQLItem, keyword: string): boolean {
-  const operationName = event.operation?.operationName;
+export function isProfileOperation(event: ProcessedGraphQLEvent, keyword: string): boolean {
+  const operationName = event.operationName;
   return typeof operationName === 'string' && operationName.toLowerCase().includes(keyword.toLowerCase());
 }
 
-export async function parseProfilesFromResponse(event: ProcessedGraphQLItem): Promise<FacebookProfile[]> {
+export async function parseProfilesFromResponse(event: ProcessedGraphQLEvent): Promise<FacebookProfile[]> {
   const response = event.decodedResponse;
   if (response === null || (!Array.isArray(response) && typeof response !== 'object')) {
     return [];
@@ -103,15 +103,15 @@ export async function parseProfilesFromResponse(event: ProcessedGraphQLItem): Pr
   if (reachedLimit) {
     console.warn('[Facebook Manager] Profile extraction reached traversal limits.', {
       operation: event.operation?.operationName,
-      url: event.entry.url,
+      url: event.url,
     });
   }
 
   return [...profiles.values()];
 }
 
-export function createProfileCollector(operationKeyword: string): (event: ProcessedGraphQLItem) => Promise<FacebookProfile[]> {
-  return async (event: ProcessedGraphQLItem): Promise<FacebookProfile[]> => (
+export function createProfileCollector(operationKeyword: string): (event: ProcessedGraphQLEvent) => Promise<FacebookProfile[]> {
+  return async (event: ProcessedGraphQLEvent): Promise<FacebookProfile[]> => (
     isProfileOperation(event, operationKeyword) ? parseProfilesFromResponse(event) : []
   );
 }
